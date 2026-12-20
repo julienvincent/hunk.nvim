@@ -92,6 +92,8 @@ hunk.setup({
     tree = {
       -- Mode can be `nested`, `flat`, or `compact`
       mode = "nested",
+      -- Set to true to preview file diffs as you move the cursor in the tree, without pressing l
+      auto_preview = false,
       -- Width of the tree (or float). 0 < n <= 1 = fraction of editor width, n > 1 = columns
       width = 35,
       -- When true the file tree opens as a floating window instead of a fixed split

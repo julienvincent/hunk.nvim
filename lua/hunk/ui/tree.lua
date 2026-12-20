@@ -155,6 +155,7 @@ function M.create(opts)
 
   local buf = vim.api.nvim_win_get_buf(opts.winid)
   local last_selected_path = nil
+  local previewed_path = nil
 
   local Component = {
     buf = buf,
@@ -213,6 +214,11 @@ function M.create(opts)
 
   local callback_opts = { tree = Component }
 
+  local function preview(change)
+    opts.on_preview(change, callback_opts)
+    previewed_path = change.filepath
+  end
+
   local function map(mode, lhs, rhs, desc)
     vim.keymap.set(mode, lhs, rhs, {
       buffer = buf,
@@ -228,6 +234,7 @@ function M.create(opts)
         last_selected_path = node.change.filepath
         Component.close()
         opts.on_open(node.change, callback_opts)
+        previewed_path = node.change.filepath
       end
     end, "Open file under cursor")
   end
@@ -239,7 +246,7 @@ function M.create(opts)
         return
       end
       if node.type == "file" then
-        opts.on_preview(node.change, callback_opts)
+        preview(node.change)
       end
       if node.type == "dir" and not node:is_expanded() then
         node:expand()
@@ -274,7 +281,36 @@ function M.create(opts)
       vim.api.nvim_win_set_cursor(opts.winid, { selected_linenr, 0 })
     end
 
-    opts.on_preview(selected_file.change, callback_opts)
+    preview(selected_file.change)
+  end
+
+  if config.ui.tree.auto_preview then
+    local pending_preview
+    vim.api.nvim_create_autocmd("CursorMoved", {
+      buffer = buf,
+      callback = function()
+        if pending_preview then
+          pending_preview:close()
+        end
+        local timer
+        timer = vim.defer_fn(function()
+          if pending_preview ~= timer then
+            return
+          end
+          pending_preview = nil
+          local tree_win = is_float and opts.popup.winid or opts.winid
+          if vim.api.nvim_get_current_win() ~= tree_win or vim.api.nvim_get_current_buf() ~= buf then
+            return
+          end
+
+          local node = tree:get_node()
+          if node and node.type == "file" and node.change.filepath ~= previewed_path then
+            preview(node.change)
+          end
+        end, 50)
+        pending_preview = timer
+      end,
+    })
   end
 
   return Component

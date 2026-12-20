@@ -25,6 +25,7 @@
 ---@class hunk.UiTree
 ---@field mode "nested"|"flat"|"compact" Tree display mode
 ---@field width number Width of the file tree panel
+---@field auto_preview boolean Preview the file diff when moving the cursor in the tree
 
 ---@class hunk.Ui
 ---@field tree hunk.UiTree
@@ -88,6 +89,7 @@ local M = {
     tree = {
       -- Mode can be `nested`, `flat`, or `compact`
       mode = "nested",
+      auto_preview = false,
       -- Width of the tree (or float). 0 < n <= 1 = fraction of editor width, n > 1 = columns
       width = 35,
       use_float = false,
