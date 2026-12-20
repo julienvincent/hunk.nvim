@@ -19,9 +19,26 @@ describe("compact tree interactions", function()
   local workspace
   local tree_context
   local panes
+  local diff_mounts
 
   local function tree_lines()
     return vim.api.nvim_buf_get_lines(tree_context.buf, 0, -1, false)
+  end
+
+  local function move_cursor(win, row)
+    vim.api.nvim_win_set_cursor(win, { row, 0 })
+    vim.api.nvim_exec_autocmds("CursorMoved", { buffer = vim.api.nvim_win_get_buf(win) })
+  end
+
+  local function assert_preview(path)
+    local right = diff_mounts[#diff_mounts]
+    assert.are.same({ "right " .. path }, vim.api.nvim_buf_get_lines(right.buf, 0, -1, false))
+  end
+
+  local function wait_for_preview(mounts, timeout)
+    return vim.wait(timeout or 150, function()
+      return #diff_mounts > mounts
+    end)
   end
 
   before_each(function()
@@ -33,6 +50,7 @@ describe("compact tree interactions", function()
     local root = vim.fn.tempname()
     workspace = { root = root, left = root .. "/left", right = root .. "/right", output = root .. "/output" }
     panes = {}
+    diff_mounts = {}
     for _, path in ipairs({ "lua/hunk/api/core/a.lua", "lua/hunk/api/core/b.lua", "lua/hunk/ui/c.lua", "README.md" }) do
       for _, side in ipairs({ "left", "right" }) do
         fs.make_parents(workspace[side] .. "/" .. path)
@@ -48,6 +66,7 @@ describe("compact tree interactions", function()
         end,
         on_diff_mount = function(context)
           panes[context.win] = context
+          table.insert(diff_mounts, context)
         end,
       },
     })
@@ -100,6 +119,55 @@ describe("compact tree interactions", function()
       end)
     end
   end
+
+  it("does not preview when moving through the tree by default", function()
+    assert.is_true(hunk.view(workspace.left, workspace.right))
+    move_cursor(tree_context.win, 4)
+    assert.is_false(wait_for_preview(2))
+    assert_preview("lua/hunk/api/core/a.lua")
+
+    invoke(tree_context.win, "l")
+    assert_preview("lua/hunk/api/core/b.lua")
+  end)
+
+  it("previews only the last file reached and keeps focus on the tree", function()
+    hunk.setup({ ui = { tree = { auto_preview = true } } })
+    assert.is_true(hunk.view(workspace.left, workspace.right))
+    local tree_win = tree_context.win
+
+    move_cursor(tree_win, 4)
+    move_cursor(tree_win, 6)
+    assert.is_true(wait_for_preview(2, 1000))
+    assert.are.equal(4, #diff_mounts)
+    assert_preview("lua/hunk/ui/c.lua")
+    assert.are.equal(tree_win, vim.api.nvim_get_current_win())
+
+    move_cursor(tree_win, 6)
+    assert.is_false(wait_for_preview(4))
+    move_cursor(tree_win, 5)
+    assert.is_false(wait_for_preview(4))
+    assert_preview("lua/hunk/ui/c.lua")
+  end)
+
+  it("does not restore focus to a closed floating tree when a preview is pending", function()
+    hunk.setup({ ui = { tree = { auto_preview = true, use_float = true, float = { border = "single" } } } })
+    hunk.edit(workspace.left, workspace.right, workspace.output)
+    local tree_win = tree_context.win
+    move_cursor(tree_win, 4)
+    invoke(tree_win, "<Esc>")
+    local diff_win = vim.api.nvim_get_current_win()
+    assert.are_not.equal(tree_win, diff_win)
+    assert.is_false(wait_for_preview(2))
+    assert.are.equal(diff_win, vim.api.nvim_get_current_win())
+    assert_preview("lua/hunk/api/core/a.lua")
+
+    invoke(diff_win, "<leader>e")
+    local reopened_win = vim.api.nvim_get_current_win()
+    move_cursor(reopened_win, 4)
+    assert.is_true(wait_for_preview(2, 1000))
+    assert_preview("lua/hunk/api/core/b.lua")
+    assert.are.equal(reopened_win, vim.api.nvim_get_current_win())
+  end)
 
   it("selects all descendants of a collapsed compacted directory and writes only those changes", function()
     hunk.start(workspace.left, workspace.right, workspace.output)
